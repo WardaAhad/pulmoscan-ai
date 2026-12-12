@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PulmoScan AI - DenseNet-121 Chest X-Ray & Grad-CAM Heatmap Analysis</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div class="app-container">
+        <!-- Header -->
+        <header class="header">
+            <div class="logo-container">
+                <div class="logo-icon" aria-hidden="true">
+                    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#3B82F6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="3" y="3" width="18" height="18" rx="4"></rect>
+                        <path d="M7 12h2.5l1.5-4 2 8 1.5-4H17"></path>
+                    </svg>
+                </div>
+                <div>
+                    <h1>PulmoScan <span>AI</span></h1>
+                    <p class="subtitle">Chest Radiograph Screening &amp; Grad-CAM Visualization</p>
+                </div>
+            </div>
+            <div class="status-badge">
+                <span class="pulse-dot"></span> DenseNet-121 Ready
+            </div>
+        </header>
+
+        <!-- Main Workspace -->
+        <main class="main-content">
+            <!-- Upload Panel -->
+            <section class="card upload-card">
+                <h2>Upload Chest Radiograph</h2>
+                <p class="card-desc">Select a PNG or JPG chest X-ray for classification and Grad-CAM activation mapping.</p>
+
+                {% if error %}
+                    <div class="alert alert-error">
+                        {{ error }}
+                    </div>
+                {% endif %}
+
+                <form action="/analyze" method="POST" enctype="multipart/form-data" id="uploadForm">
+                    <div class="drop-zone" id="dropZone">
+                        <div class="drop-icon" aria-hidden="true">
+                            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                                <polyline points="17 8 12 3 7 8"></polyline>
+                                <line x1="12" y1="3" x2="12" y2="15"></line>
+                            </svg>
+                        </div>
+                        <p class="drop-text">Drag &amp; drop chest X-ray here, or <label for="fileInput" class="browse-btn">Browse</label></p>
+                        <input type="file" name="xray_image" id="fileInput" accept="image/*" required hidden>
+                        <span class="file-name" id="fileNameDisplay">No file selected</span>
+                    </div>
+
+                    <div class="image-preview-container" id="previewContainer" style="display: none;">
+                        <img id="imagePreview" src="#" alt="Selected X-ray Preview">
+                    </div>
+
+                    <button type="submit" class="btn btn-primary" id="submitBtn">
+                        <span class="btn-text">Analyze X-Ray &amp; Generate Heatmap</span>
+                        <div class="spinner" id="btnSpinner" style="display: none;"></div>
+                    </button>
+                </form>
+
+                <form action="/analyze_sample" method="POST" id="sampleForm">
+                    <button type="submit" class="btn btn-secondary" id="sampleBtn">
+                        <span>Try Sample Chest X-Ray</span>
+                    </button>
+                </form>
+            </section>
+
+            <!-- Results Section (If Analysis Exists) -->
+            {% if result %}
+            <section class="results-section">
+                <!-- Side-by-Side Visual Comparison Cards -->
+                <div class="visual-comparison-grid">
+                    <div class="card visual-card">
+                        <div class="card-header-badge">Original Radiograph</div>
+                        <div class="xray-display">
+                            <img src="{{ url_for('static', filename='uploads/' + result.image_filename) }}" alt="Original Chest X-Ray">
+                        </div>
+                    </div>
+
+                    <div class="card visual-card heatmap-card">
+                        <div class="card-header-badge badge-heatmap">Grad-CAM Activation Heatmap</div>
+                        <div class="xray-display">
+                            <img src="{{ url_for('static', filename='uploads/' + result.heatmap_filename) }}" alt="Grad-CAM Pathology Localization Heatmap">
+                        </div>
+                        <p class="heatmap-caption">
+                            <strong>Grad-CAM Interpretation:</strong> Warm regions (red/yellow) highlight spatial features contributing most to the prediction.
+                        </p>
+                    </div>
+                </div>
+
+                <div class="results-grid">
+                    <!-- Column 1: Classification & Probability -->
+                    <div class="card result-card">
+                        <div class="diagnosis-box {{ 'diagnosis-pneumonia' if result.label == 'PNEUMONIA' else 'diagnosis-normal' }}">
+                            <div class="diagnosis-header">
+                                <span class="diagnosis-title">DenseNet-121 Finding</span>
+                                <span class="badge {{ 'badge-danger' if result.label == 'PNEUMONIA' else 'badge-success' }}">
+                                    {{ result.label }}
+                                </span>
+                            </div>
+
+                            <div class="confidence-container">
+                                <div class="confidence-label">
+                                    <span>Model Confidence</span>
+                                    <span><strong>{{ result.confidence }}%</strong></span>
+                                </div>
+                                <div class="progress-bar-bg">
+                                    <div class="progress-bar-fill {{ 'fill-danger' if result.label == 'PNEUMONIA' else 'fill-success' }}" 
+                                         style="width: {{ result.confidence }}%;"></div>
+                                </div>
+                            </div>
+
+                            <div class="prob-breakdown">
+                                <div class="prob-item">
+                                    <span>Normal</span>
+                                    <span>{{ result.prob_normal }}%</span>
+                                </div>
+                                <div class="prob-item">
+                                    <span>Pneumonia</span>
+                                    <span>{{ result.prob_pneumonia }}%</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        {% if result.pdf_filename %}
+                        <div class="action-bar">
+                            <a href="{{ url_for('download_report', filename=result.pdf_filename) }}" class="btn btn-download">
+                                Download PDF Report
+                            </a>
+                        </div>
+                        {% endif %}
+                    </div>
+
+                    <!-- Column 2: Generated Radiology Report -->
+                    <div class="card report-card">
+                        <div class="report-header">
+                            <h3>Preliminary Screening Report</h3>
+                            <span class="report-tag">Automated Summary</span>
+                        </div>
+
+                        <div class="report-content">
+                            <pre>{{ result.report }}</pre>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Clinical Disclaimer -->
+                <div class="disclaimer-banner">
+                    <p>
+                        <strong>Clinical Disclaimer:</strong> PulmoScan is an educational decision-support prototype. 
+                        Grad-CAM overlays reflect model feature activations and do not constitute a clinical diagnosis. 
+                        All findings must be reviewed by a licensed radiologist or physician.
+                    </p>
+                </div>
+            </section>
+            {% endif %}
+        </main>
+
+        <!-- Footer -->
+        <footer class="footer">
+            <p>PulmoScan • DenseNet-121 &amp; Grad-CAM Chest Radiograph Analysis</p>
+        </footer>
+    </div>
+
+    <script>
+        const fileInput = document.getElementById('fileInput');
+        const dropZone = document.getElementById('dropZone');
+        const fileNameDisplay = document.getElementById('fileNameDisplay');
+        const imagePreview = document.getElementById('imagePreview');
+        const previewContainer = document.getElementById('previewContainer');
+        const uploadForm = document.getElementById('uploadForm');
+        const submitBtn = document.getElementById('submitBtn');
+        const btnSpinner = document.getElementById('btnSpinner');
+
+        fileInput.addEventListener('change', function(e) {
+            handleFiles(this.files);
+        });
+
+        dropZone.addEventListener('click', (e) => {
+            if (!e.target.closest('label')) {
+                fileInput.click();
+            }
+        });
+
+        dropZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropZone.classList.add('drop-zone-active');
+        });
+
+        dropZone.addEventListener('dragleave', () => {
+            dropZone.classList.remove('drop-zone-active');
+        });
+
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('drop-zone-active');
+            if (e.dataTransfer.files.length) {
+                fileInput.files = e.dataTransfer.files;
+                handleFiles(e.dataTransfer.files);
+            }
+        });
+
+        function handleFiles(files) {
+            if (files.length > 0) {
+                const file = files[0];
+                fileNameDisplay.textContent = file.name;
+                
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    imagePreview.src = e.target.result;
+                    previewContainer.style.display = 'block';
+                }
+                reader.readAsDataURL(file);
+            }
+        }
+
+        uploadForm.addEventListener('submit', function() {
+            submitBtn.disabled = true;
+            btnSpinner.style.display = 'inline-block';
+            submitBtn.querySelector('.btn-text').textContent = 'Analyzing & Generating Heatmap...';
+        });
+
+        const sampleForm = document.getElementById('sampleForm');
+        const sampleBtn = document.getElementById('sampleBtn');
+        sampleForm.addEventListener('submit', function() {
+            sampleBtn.disabled = true;
+            sampleBtn.textContent = 'Analyzing Sample X-Ray...';
+        });
+    </script>
+</body>
+</html>
